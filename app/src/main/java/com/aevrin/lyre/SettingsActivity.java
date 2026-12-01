@@ -136,6 +136,18 @@ public class SettingsActivity extends Activity implements Library.Listener {
         choice("Unmeasured tracks", fbNames, indexOf(fb, prefs.fallbackGain()),
                 "Gain for a track with no tags that hasn't been measured yet (most modern music is loud, so a cut is safer).",
                 w -> { prefs.fallbackGain(fb[w]); reapply(); });
+        int[] silence = {0, 5, 10, 20, 30};
+        String[] silenceNames = {"Off", "Longer than 5 seconds", "Longer than 10 seconds", "Longer than 20 seconds", "Longer than 30 seconds"};
+        choice("Skip silence at the end of songs", silenceNames, indexOf(silence, prefs.skipSilenceSec()),
+                "Moves on 1 second after a song's last sound when the silence after it is longer than this. "
+                        + "Silence in the middle (like before a hidden track) is never skipped. Songs need measuring first; "
+                        + "the next track is measured in the background.",
+                w -> {
+                    prefs.skipSilenceSec(silence[w]);
+                    reapply();
+                    PlaybackService svc = PlaybackService.get();
+                    if (svc != null && silence[w] > 0) svc.reapplyGain();
+                });
         toggle("Measure upcoming tracks", "Measures the next track in the queue in the background.",
                 prefs.analyzeAhead(), prefs::analyzeAhead);
         measureStatus = note("");

@@ -43,10 +43,12 @@ public final class Db extends SQLiteOpenHelper {
     public static final class Gain {
         public float lufs = Float.NaN, peak = Float.NaN, rgTrack = Float.NaN, rgAlbum = Float.NaN;
         public boolean rgChecked;
+        /** ms where the last sound ends; -1 = not measured. */
+        public long soundEnd = -1;
     }
 
     public Db(Context c) {
-        super(c, "lyre.db", null, 5);
+        super(c, "lyre.db", null, 6);
     }
 
     @Override
@@ -60,6 +62,7 @@ public final class Db extends SQLiteOpenHelper {
         createV3(db);
         createV4(db);
         createV5(db);
+        createV6(db);
     }
 
     @Override
@@ -68,6 +71,12 @@ public final class Db extends SQLiteOpenHelper {
         if (oldV < 3) createV3(db);
         if (oldV < 4) createV4(db);
         if (oldV < 5) createV5(db);
+        if (oldV < 6) createV6(db);
+    }
+
+    /** Version 6: where each file's real sound ends (for skipping silence at the end). */
+    private static void createV6(SQLiteDatabase db) {
+        db.execSQL("ALTER TABLE gains ADD COLUMN sound_end INTEGER");
     }
 
     /**
@@ -412,7 +421,7 @@ public final class Db extends SQLiteOpenHelper {
     /** The cached entry, or null if there is none or the file has changed since. */
     public Gain gain(Song s) {
         try (Cursor c = getReadableDatabase().rawQuery(
-                "SELECT size, mtime, lufs, peak, rg_track, rg_album, rg_checked FROM gains WHERE path=?",
+                "SELECT size, mtime, lufs, peak, rg_track, rg_album, rg_checked, sound_end FROM gains WHERE path=?",
                 new String[]{s.path})) {
             if (!c.moveToFirst()) return null;
             if (c.getLong(0) != s.size || c.getLong(1) != s.dateModified) return null;
@@ -422,6 +431,7 @@ public final class Db extends SQLiteOpenHelper {
             g.rgTrack = c.isNull(4) ? Float.NaN : c.getFloat(4);
             g.rgAlbum = c.isNull(5) ? Float.NaN : c.getFloat(5);
             g.rgChecked = c.getInt(6) != 0;
+            g.soundEnd = c.isNull(7) ? -1 : c.getLong(7);
             return g;
         }
     }
@@ -436,6 +446,7 @@ public final class Db extends SQLiteOpenHelper {
         put(v, "rg_track", g.rgTrack);
         put(v, "rg_album", g.rgAlbum);
         v.put("rg_checked", g.rgChecked ? 1 : 0);
+        if (g.soundEnd < 0) v.putNull("sound_end"); else v.put("sound_end", g.soundEnd);
         getWritableDatabase().insertWithOnConflict("gains", null, v, SQLiteDatabase.CONFLICT_REPLACE);
     }
 

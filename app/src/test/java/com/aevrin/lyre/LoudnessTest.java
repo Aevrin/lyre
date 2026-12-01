@@ -46,4 +46,16 @@ public class LoudnessTest {
         // Mono: one channel's energy only, 3 dB lower than the stereo case.
         assertEquals(-23.0, m.integrated(), 0.1);
     }
+
+    @Test
+    public void soundEndFindsTrailingSilence() {
+        int rate = 48000;
+        Loudness.Meter m = new Loudness.Meter(rate, 1);
+        float[] buf = new float[rate * 10];
+        // 3 s of tone, 2 s of silence, 1 s of tone (like a gap before a hidden track), then 4 s of silence.
+        for (int i = 0; i < rate * 3; i++) buf[i] = (float) (0.1 * Math.sin(2 * Math.PI * 440 * i / rate));
+        for (int i = rate * 5; i < rate * 6; i++) buf[i] = (float) (0.1 * Math.sin(2 * Math.PI * 440 * i / rate));
+        m.add(buf, buf.length);
+        assertEquals(6000, m.soundEndMs());
+    }
 }

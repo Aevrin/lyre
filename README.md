@@ -38,6 +38,11 @@ A small, private, open-source music player for Android, in the spirit of Shuttle
   - *Volume for this song* (Now Playing ⋮, or the tag editor for one or many songs): an adjustment
     of ±12 dB on top of the automatic gain, for songs that measure loud because of one loud moment
     but sound quiet. Heard live while you drag; saved in Lyre, kept through tag edits and backups.
+  - *Skip silence at the end of songs* (off by default; 5–30 s): the same measuring pass records
+    where a song's last sound ends (about −60 dBFS); playback moves on 1 s later when the
+    remaining silence is longer than the setting. Silence in the middle is never skipped, so
+    hidden tracks survive. Repeat-one, the next track and the end of the queue behave as if the
+    song had ended normally, and it doesn't count as a skip.
   - Gain is applied with Android's DynamicsProcessing effect plus a limiter, so boosting
     quiet tracks can't clip. Now Playing shows the gain applied to the current track.
 - **Tag editor.** Title, artist, album, album artist, genre, year, track, disc, composer,

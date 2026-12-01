@@ -115,7 +115,7 @@ public final class Loudness {
             }
             double lufs = meter.integrated();
             if (Double.isInfinite(lufs) || Double.isNaN(lufs)) return null;
-            return new float[]{(float) lufs, meter.peak()};
+            return new float[]{(float) lufs, meter.peak(), meter.soundEndMs()};
         } catch (Exception | Error e) {
             android.util.Log.w("Lyre", "Loudness: couldn't decode " + song.path + ": " + e);
             return null;
@@ -139,6 +139,10 @@ public final class Loudness {
         private double blockSum;
         private final List<Double> sub = new ArrayList<>(); // mean-square energy per 100 ms
         private float peak;
+        // End of real sound: the last 100 ms block whose peak rises above about -60 dBFS.
+        static final float SOUND_THRESHOLD = 0.001f;
+        private float blockPeak;
+        private int lastLoudBlock = -1;
 
         public Meter(int rate, int channels) {
             this.channels = Math.max(1, channels);
@@ -172,6 +176,7 @@ public final class Loudness {
                     float x = interleaved[i++];
                     float ax = Math.abs(x);
                     if (ax > peak) peak = ax;
+                    if (ax > blockPeak) blockPeak = ax;
                     double[] s = st[ch];
                     // stage 1 (direct form I)
                     double y1 = b0 * x + b1 * s[0] + b2 * s[1] - a1 * s[2] - a2 * s[3];
@@ -183,6 +188,8 @@ public final class Loudness {
                 }
                 blockSum += sum;
                 if (++inBlock == blockLen) {
+                    if (blockPeak > SOUND_THRESHOLD) lastLoudBlock = sub.size();
+                    blockPeak = 0;
                     sub.add(blockSum / blockLen);
                     blockSum = 0;
                     inBlock = 0;
@@ -191,6 +198,13 @@ public final class Loudness {
         }
 
         public float peak() { return peak; }
+
+        /** Where the last real sound ends, in ms from the start (0 if the track is silent). */
+        public long soundEndMs() {
+            int last = lastLoudBlock;
+            if (blockPeak > SOUND_THRESHOLD) last = sub.size();   // sound in the final partial block
+            return last < 0 ? 0 : (last + 1) * 100L;
+        }
 
         /** Integrated loudness in LUFS, or -infinity for silence. */
         public double integrated() {

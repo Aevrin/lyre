@@ -1,2 +1,2 @@
-• Volume for this song: adjust a song that's quiet overall but has a loud moment, on top of normalization. From Now Playing's ⋮ menu (heard live) or the tag editor, also for whole albums. Kept through tag edits and backups.
-• Blacklisted songs you add to a playlist now play there.
+• Skip silence at the end of songs (Settings → Volume normalization): moves on 1 s after the last sound when the silence is longer than 5–30 s. Silence mid-song, like before a hidden track, is kept. Songs measured earlier get measured again for this.
+• Volume for this song (Now Playing ⋮ or the tag editor).

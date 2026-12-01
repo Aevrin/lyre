@@ -105,8 +105,10 @@ final class Normalizer {
             return;
         }
         if (prefs.normMode() == Prefs.NORM_OFF) {
-            // No normalization, but a song's own volume adjustment still applies.
+            // No normalization, but a song's own volume adjustment still applies,
+            // and skipping end silence still needs the measurement.
             decide(s, null);
+            if (needsMeasure(db.gain(s))) measure(s);
             return;
         }
         // Apply what we know right away (cached), then refine off the main thread.
@@ -125,9 +127,9 @@ final class Normalizer {
                 }
                 final Db.Gain fg = g;
                 main.post(() -> { if (current == s) decide(s, fg); });
-                if (prefs.normMode() == Prefs.NORM_AUTO && Float.isNaN(fg.lufs)) measure(s);
+                if (needsMeasure(fg)) measure(s);
             });
-        } else if (prefs.normMode() == Prefs.NORM_AUTO && Float.isNaN(cached.lufs)) {
+        } else if (needsMeasure(cached)) {
             measure(s);
         }
     }
@@ -137,7 +139,8 @@ final class Normalizer {
 
     /** Measures upcoming tracks in the background so they're ready when they play. */
     void prefetch(Song s) {
-        if (s == null || prefs.normMode() == Prefs.NORM_OFF || !prefs.analyzeAhead()) return;
+        if (s == null || !prefs.analyzeAhead()
+                || (prefs.normMode() == Prefs.NORM_OFF && prefs.skipSilenceSec() <= 0)) return;
         tagIo.execute(() -> {
             Db.Gain g = db.gain(s);
             if (g == null) g = new Db.Gain();
@@ -148,9 +151,19 @@ final class Normalizer {
                 g.rgChecked = true;
                 db.putGain(s, g);
             }
-            if (Float.isNaN(g.lufs) && prefs.normMode() == Prefs.NORM_AUTO) measure(s);
+            if (needsMeasure(g)) measure(s);
         });
     }
+
+    /** Whether a file still needs decoding: for Auto normalization, or for end-silence skipping. */
+    boolean needsMeasure(Db.Gain g) {
+        boolean noLoudness = g == null || Float.isNaN(g.lufs);
+        boolean noEnd = g == null || g.soundEnd < 0;
+        return (noLoudness && prefs.normMode() == Prefs.NORM_AUTO) || (noEnd && prefs.skipSilenceSec() > 0);
+    }
+
+    /** Called on the main thread when the current song's measurement arrives. */
+    Runnable onMeasured;
 
     /** Result of working out a song's gain. */
     static final class Plan {
@@ -260,15 +273,21 @@ final class Normalizer {
         analyzer.execute(() -> {
             try {
                 Db.Gain g = db.gain(s);
-                if (g != null && !Float.isNaN(g.lufs)) return;
+                if (!needsMeasure(g)) return;
                 float[] r = measureGuarded(s, null, trackWorker);
                 if (r == null) return;
                 if (g == null) g = new Db.Gain();
                 g.lufs = r[0];
                 g.peak = r[1];
+                g.soundEnd = (long) r[2];
                 db.putGain(s, g);
                 final Db.Gain fg = g;
-                main.post(() -> { if (current == s) decide(s, fg); });
+                main.post(() -> {
+                    if (current == s) {
+                        decide(s, fg);
+                        if (onMeasured != null) onMeasured.run();
+                    }
+                });
             } finally {
                 synchronized (pending) { pending.remove(s.path); }
             }
@@ -377,7 +396,7 @@ final class Normalizer {
                 for (Song s : songs) {
                     if (stop.get()) return;
                     Db.Gain g = db.gain(s);
-                    if ((g == null || Float.isNaN(g.lufs)) && !failed.contains(s.path)) todo.add(s);
+                    if ((g == null || Float.isNaN(g.lufs) || g.soundEnd < 0) && !failed.contains(s.path)) todo.add(s);
                 }
                 bulkTotal = todo.size();
                 bulkCurrent = "";
@@ -390,6 +409,7 @@ final class Normalizer {
                         if (g == null) g = new Db.Gain();
                         g.lufs = r[0];
                         g.peak = r[1];
+                        g.soundEnd = (long) r[2];
                         db.putGain(s, g);
                     } else if (!stop.get()) {
                         bulkFailed++;

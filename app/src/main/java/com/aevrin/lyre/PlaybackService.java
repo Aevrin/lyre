@@ -114,15 +114,23 @@ public class PlaybackService extends MediaLibraryService {
         audioSession = am.generateAudioSessionId();
         player.setAudioSessionId(audioSession);
         normalizer = new Normalizer(this, player, app.db(), prefs, audioSession);
+        normalizer.onMeasured = this::scheduleSilenceSkip;
         openEffectSession();
 
         player.addListener(new Player.Listener() {
             @Override
             public void onMediaItemTransition(@Nullable MediaItem item, int reason) {
                 updateWidgets();
+                main.post(PlaybackService.this::scheduleSilenceSkip);
                 finishTrack(reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && !skippingFailed);
                 skippingFailed = false;
                 onTrackChanged();
+            }
+
+            @Override
+            public void onPositionDiscontinuity(@NonNull Player.PositionInfo oldPos, @NonNull Player.PositionInfo newPos, int reason) {
+                // A seek back before the end of the sound needs the skip set up again.
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) scheduleSilenceSkip();
             }
 
             @Override
@@ -296,6 +304,41 @@ public class PlaybackService extends MediaLibraryService {
         } else {
             consecutiveErrors = 0;
         }
+    }
+
+    // ---------------------------------------------------------------- end-silence skipping
+
+    private androidx.media3.exoplayer.PlayerMessage silenceMsg;
+
+    /**
+     * If the current song ends in a long silence (per its measurement), arranges for the
+     * player to jump to the end of the file 1 s after the last sound. Jumping to the end
+     * (instead of "next") lets the player handle repeat-one, the next track and the end of
+     * the queue exactly as if the song had finished.
+     */
+    private void scheduleSilenceSkip() {
+        if (silenceMsg != null) { silenceMsg.cancel(); silenceMsg = null; }
+        int minSec = prefs.skipSilenceSec();
+        if (player == null || minSec <= 0) return;
+        Song s = currentSong();
+        if (s == null) return;
+        Db.Gain g = ((LyreApp) getApplication()).db().gain(s);
+        if (g == null || g.soundEnd <= 0) return;
+        long jumpAt = g.soundEnd + 1000;
+        long dur = player.getDuration() > 0 ? player.getDuration() : s.duration;
+        if (dur <= 0 || dur - jumpAt < minSec * 1000L) return;
+        if (player.getCurrentPosition() >= jumpAt) return;
+        final int index = player.getCurrentMediaItemIndex();
+        final long end = dur;
+        silenceMsg = player.createMessage((type, payload) -> {
+                    if (player != null && player.getCurrentMediaItemIndex() == index) {
+                        player.seekTo(index, Math.max(0, end - 50));
+                    }
+                })
+                .setLooper(Looper.getMainLooper())
+                .setPosition(index, jumpAt)
+                .setDeleteAfterDelivery(true)
+                .send();
     }
 
     private long listenedMs() {
@@ -553,7 +596,7 @@ public class PlaybackService extends MediaLibraryService {
 
     public Normalizer.Info normInfo() { return normalizer.info(); }
     public boolean canBoost() { return normalizer.canBoost(); }
-    public void reapplyGain() { normalizer.reapply(); }
+    public void reapplyGain() { normalizer.reapply(); scheduleSilenceSkip(); }
     public void applyEq() { normalizer.applyEq(); }
     /** Live preview of a custom volume on the current song (null ends the preview). */
     public void previewVolume(Song s, Float custom) { normalizer.preview(s, custom); }

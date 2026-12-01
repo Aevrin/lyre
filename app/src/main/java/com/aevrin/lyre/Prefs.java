@@ -77,6 +77,10 @@ public final class Prefs {
     public int tabsShown() { return sp.getInt("tabs_shown", 0x3F); }
     public void tabsShown(int v) { sp.edit().putInt("tabs_shown", v).apply(); }
 
+    /** Skip silence at the end of songs when it's longer than this many seconds (0 = off). */
+    public int skipSilenceSec() { return sp.getInt("skip_silence", 0); }
+    public void skipSilenceSec(int v) { sp.edit().putInt("skip_silence", v).apply(); }
+
     public int tab() { return sp.getInt("tab", 0); }
     public void tab(int v) { sp.edit().putInt("tab", v).apply(); }
 
