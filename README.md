@@ -75,6 +75,8 @@ A small, private, open-source music player for Android, in the spirit of Shuttle
   playlists (with favorites and dynamic playlists), folders and songs. Picking a song plays its
   album or playlist from that song. Whether the stereo can browse depends on its Bluetooth (AVRCP)
   version; very old units only have play/pause/skip.
+- Next on the last song wraps to the first (even with repeat off), and next/previous resume
+  playback when paused, from every control (app, notification, widget, headset, car).
 - Shuffle, repeat (also on the notification and lock screen), sleep timer (minutes or end of track), gapless playback, lock-screen,
   notification, Bluetooth and headset controls (Media3), resume where you left off.
   External equalizer apps can attach to Lyre's audio.

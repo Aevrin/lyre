@@ -187,7 +187,7 @@ public class PlaybackService extends MediaLibraryService {
         PendingIntent pi = PendingIntent.getActivity(this, 0, open,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
-        session = new MediaLibrarySession.Builder(this, player, new Callback())
+        session = new MediaLibrarySession.Builder(this, new LyrePlayer(player), new Callback())
                 .setSessionActivity(pi)
                 .setBitmapLoader(new ArtLoader())
                 .build();

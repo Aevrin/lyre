@@ -369,7 +369,7 @@ public class MainActivity extends Activity implements Library.Listener, Actions.
         row.addView(miniPlay);
         row.addView(Ui.icon(this, R.drawable.ic_next, "Next", v -> {
             MediaController c = remote.get();
-            if (c != null && c.hasNextMediaItem()) c.seekToNextMediaItem();
+            if (c != null) c.seekToNext();   // wraps to the first song and resumes playback
         }));
         box.addView(row);
         box.setOnClickListener(v -> startActivity(new Intent(this, NowPlayingActivity.class)));

@@ -1,2 +1,3 @@
-• Skip silence at the end of songs (Settings → Volume normalization): moves on 1 s after the last sound when the silence is longer than 5–30 s. Silence mid-song, like before a hidden track, is kept. Songs measured earlier get measured again for this.
-• Volume for this song (Now Playing ⋮ or the tag editor).
+• Next on the last song goes back to the first song, even with repeat off. Works from the app, notification, lock screen, widget, headset and car.
+• Next and previous start playback if it was paused.
+• Skip silence at the end of songs (Settings → Volume normalization).
