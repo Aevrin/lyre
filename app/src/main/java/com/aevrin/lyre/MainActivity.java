@@ -772,7 +772,8 @@ public class MainActivity extends Activity implements Library.Listener, Actions.
             }
             if (library.isHidden(s)) r.t2 = "⊘ Blacklisted · " + r.t2;
             r.t3 = Library.time(s.duration);
-            r.click = v -> remote.play(queue, idx, false);
+            // Look up the row's position when tapped, so reordering a playlist needs no redraw.
+            r.click = v -> playRow(r, queue, idx);
             r.menu = playlistId == null
                     ? anchor -> Actions.song(this, anchor, s, null, null)
                     : anchor -> Actions.song(this, anchor, s, "Remove from playlist", () -> removeFromPlaylist(playlistId, s));
@@ -1066,13 +1067,33 @@ public class MainActivity extends Activity implements Library.Listener, Actions.
         Page p = top();
         if (p.type != Actions.PLAYLIST) return;
         List<String> paths = new ArrayList<>();
-        for (RowAdapter.Row r : adapter.rows()) if (r.type == RowAdapter.SONG && r.song != null) paths.add(r.song.path);
-        db.setPlaylist(Long.parseLong(p.key), paths);
         List<Song> s = new ArrayList<>();
-        for (RowAdapter.Row r : adapter.rows()) if (r.song != null) s.add(r.song);
+        for (RowAdapter.Row r : adapter.rows()) {
+            if (r.type == RowAdapter.SONG && r.song != null) { paths.add(r.song.path); s.add(r.song); }
+        }
+        db.setPlaylist(Long.parseLong(p.key), paths);
+        // No redraw: the rows are already where you dropped them, and taps look up their
+        // position at the time (playRow), so redrawing would only make the list jump.
         pageSongs = s;
-        // Rebind so each row plays from its new position.
-        render();
+    }
+
+    /**
+     * Plays a song row. On a playlist page the order may have been changed by dragging,
+     * so the queue is the rows as they are now; elsewhere it's the list the row was built from.
+     */
+    private void playRow(RowAdapter.Row row, List<Song> built, int builtIndex) {
+        if (top().type == Actions.PLAYLIST) {
+            List<Song> now = new ArrayList<>();
+            int at = 0;
+            for (RowAdapter.Row r : adapter.rows()) {
+                if (r.type != RowAdapter.SONG || r.song == null) continue;
+                if (r == row) at = now.size();
+                now.add(r.song);
+            }
+            remote.play(now, at, false);
+        } else {
+            remote.play(built, builtIndex, false);
+        }
     }
 
     @Override

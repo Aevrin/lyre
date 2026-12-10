@@ -56,6 +56,11 @@ public class NowPlayingActivity extends Activity implements Actions.Host {
     private ItemTouchHelper queueDragger;
     private LinearLayout queueBar;
     private boolean dragging, showQueue;
+    // Set just before we move/remove a queue item ourselves: the list already shows the
+    // change, so the rebuild the player's update would trigger is skipped (no jump).
+    private boolean ignoreQueueUpdate;
+    // The track the queue last scrolled to; it only scrolls again when this changes.
+    private String queueScrolledTo = "";
     private String shownId = "";
     // Queue rows map to these player indices (play order when shuffled).
     private List<Integer> order = new ArrayList<>();
@@ -77,9 +82,14 @@ public class NowPlayingActivity extends Activity implements Actions.Host {
         remote = new Remote(this, new Player.Listener() {
             @Override public void onEvents(@NonNull Player p, @NonNull Player.Events e) {
                 update();
-                if (showQueue && (e.contains(Player.EVENT_TIMELINE_CHANGED)
-                        || e.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)
-                        || e.contains(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED))) renderQueue();
+                if (!showQueue) return;
+                boolean transition = e.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)
+                        || e.contains(Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED);
+                if (e.contains(Player.EVENT_TIMELINE_CHANGED) && ignoreQueueUpdate && !transition) {
+                    ignoreQueueUpdate = false;
+                    return;
+                }
+                if (transition || e.contains(Player.EVENT_TIMELINE_CHANGED)) renderQueue();
             }
         });
     }
@@ -203,6 +213,9 @@ public class NowPlayingActivity extends Activity implements Actions.Host {
                 int idx = order.get(p);
                 queueAdapter.remove(p);
                 order.remove(p);
+                // Later rows move up one in the player's list.
+                for (int k = 0; k < order.size(); k++) if (order.get(k) > idx) order.set(k, order.get(k) - 1);
+                ignoreQueueUpdate = true;
                 c.removeMediaItem(idx);
             }
             @Override public boolean isLongPressDragEnabled() { return false; }
@@ -215,7 +228,11 @@ public class NowPlayingActivity extends Activity implements Actions.Host {
             public void clearView(@NonNull RecyclerView rv, @NonNull RecyclerView.ViewHolder h) {
                 super.clearView(rv, h);
                 MediaController c = remote.get();
-                if (c != null && from >= 0 && to >= 0 && from != to) c.moveMediaItem(from, to);
+                if (c != null && from >= 0 && to >= 0 && from != to) {
+                    // Drag only works unshuffled, where row k is player item k.
+                    ignoreQueueUpdate = true;
+                    c.moveMediaItem(from, to);
+                }
                 from = to = -1;
             }
         });
@@ -428,7 +445,7 @@ public class NowPlayingActivity extends Activity implements Actions.Host {
         art.setVisibility(showQueue ? View.GONE : View.VISIBLE);
         ((View) queueList.getParent()).setVisibility(showQueue ? View.VISIBLE : View.GONE);
         queueBtn.setImageTintList(showQueue ? ColorStateList.valueOf(Ui.color(this, R.color.accent)) : null);
-        if (showQueue) renderQueue();
+        if (showQueue) { queueScrolledTo = ""; renderQueue(); }
     }
 
     private void renderQueue() {
@@ -459,7 +476,11 @@ public class NowPlayingActivity extends Activity implements Actions.Host {
             r.t3 = s != null ? Library.time(s.duration) : "";
             r.current = idx == cur;
             if (r.current) curRow = k;
-            r.click = v -> { MediaController mc = remote.get(); if (mc != null) { mc.seekTo(idx, 0); mc.play(); } };
+            r.click = v -> {
+                MediaController mc = remote.get();
+                int i = indexOf(r);
+                if (mc != null && i >= 0) { mc.seekTo(i, 0); mc.play(); }
+            };
             if (s != null) {
                 r.menu = anchor -> {
                     PopupMenu pm = new PopupMenu(this, anchor);
@@ -470,12 +491,13 @@ public class NowPlayingActivity extends Activity implements Actions.Host {
                     pm.getMenu().add(0, 5, 0, "Details");
                     pm.setOnMenuItemClickListener(it -> {
                         MediaController mc = remote.get();
-                        if (mc == null) return true;
+                        int i = indexOf(r);
+                        if (mc == null || i < 0) return true;
                         switch (it.getItemId()) {
-                            case 1: mc.removeMediaItem(idx); break;
+                            case 1: mc.removeMediaItem(i); break;
                             case 2: {
-                                int target = mc.getCurrentMediaItemIndex() + (idx > mc.getCurrentMediaItemIndex() ? 1 : 0);
-                                mc.moveMediaItem(idx, target);
+                                int target = mc.getCurrentMediaItemIndex() + (i > mc.getCurrentMediaItemIndex() ? 1 : 0);
+                                mc.moveMediaItem(i, target);
                                 break;
                             }
                             case 3: Actions.addToPlaylist(this, Collections.singletonList(s)); break;
@@ -493,8 +515,21 @@ public class NowPlayingActivity extends Activity implements Actions.Host {
         // Reordering only makes sense in queue order, not shuffled play order.
         queueAdapter.setDragStarter(sh ? null : queueDragger::startDrag);
         queueAdapter.set(rows);
-        final int scrollTo = Math.max(0, curRow - 2);
-        queueList.post(() -> ((LinearLayoutManager) queueList.getLayoutManager()).scrollToPositionWithOffset(scrollTo, 0));
+        // Scroll to the playing song only when the queue opens or the track changes, never
+        // after edits, so the list doesn't jump while you're working in it.
+        MediaItem curItem = c.getCurrentMediaItem();
+        String curId = curItem == null ? "" : curItem.mediaId;
+        if (!curId.equals(queueScrolledTo)) {
+            queueScrolledTo = curId;
+            final int scrollTo = Math.max(0, curRow - 2);
+            queueList.post(() -> ((LinearLayoutManager) queueList.getLayoutManager()).scrollToPositionWithOffset(scrollTo, 0));
+        }
+    }
+
+    /** The player index of a queue row right now (rows can move after they're built). */
+    private int indexOf(RowAdapter.Row r) {
+        int p = queueAdapter.rows().indexOf(r);
+        return p >= 0 && p < order.size() ? order.get(p) : -1;
     }
 
     private void saveQueueAsPlaylist() {

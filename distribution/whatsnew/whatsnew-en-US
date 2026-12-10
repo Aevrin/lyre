@@ -1,3 +1,2 @@
-• Next on the last song goes back to the first song, even with repeat off. Works from the app, notification, lock screen, widget, headset and car.
-• Next and previous start playback if it was paused.
-• Skip silence at the end of songs (Settings → Volume normalization).
+• Reordering a playlist or the queue no longer makes the list jump afterwards. The queue only scrolls to the playing song when you open it or the track changes.
+• Next on the last song goes back to the first; next and previous resume playback.
