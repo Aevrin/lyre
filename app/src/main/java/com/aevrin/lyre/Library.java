@@ -19,7 +19,6 @@ import android.provider.MediaStore;
 import java.text.Collator;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -44,6 +43,13 @@ public final class Library {
         public String sub = "";
         public final List<Song> songs = new ArrayList<>();
         Group(String key, String name) { this.key = key; this.name = name; }
+        /** The same group with its songs in another order. */
+        Group withSongs(List<Song> order) {
+            Group g = new Group(key, name);
+            g.sub = sub;
+            g.songs.addAll(order);
+            return g;
+        }
         public Song first() { return songs.isEmpty() ? null : songs.get(0); }
         public long duration() { long d = 0; for (Song s : songs) d += s.duration; return d; }
         public List<String> paths() {
@@ -52,8 +58,6 @@ public final class Library {
             return p;
         }
     }
-
-    public static final int SORT_TITLE = 0, SORT_ARTIST = 1, SORT_ALBUM = 2, SORT_ADDED = 3, SORT_YEAR = 4;
 
     private final Context ctx;
     private final Db db;
@@ -219,7 +223,7 @@ public final class Library {
         } else {
             vis = new ArrayList<>(src);
         }
-        sortSongs(vis, SORT_TITLE);
+        sortSongs(vis, Sorts.TITLE, false, null);
         hiddenCount = src.size() - vis.size();
         java.util.Set<String> hidden = new java.util.HashSet<>();
         if (hiddenCount > 0) {
@@ -332,18 +336,7 @@ public final class Library {
         if (g == null) {
             g = group(songs, Song::albumKey, s -> s.album, s -> s.albumArtist);
             for (Group x : g) sortAlbumTracks(x.songs);
-            final int sort = prefs.albumSort();
-            g.sort((a, b) -> {
-                if (sort == 1) {
-                    int c = collator.compare(a.sub, b.sub);
-                    if (c != 0) return c;
-                } else if (sort == 2) {
-                    int c = Integer.compare(year(b), year(a));
-                    if (c != 0) return c;
-                }
-                return collator.compare(a.name, b.name);
-            });
-            if (prefs.albumSortReversed()) Collections.reverse(g);
+            Sorts.albums(g, prefs.albumSort(), prefs.albumSortReversed(), collator);
             albums = g;
         }
         return g;
@@ -359,7 +352,8 @@ public final class Library {
                 for (Song s : x.songs) albumSet.add(s.albumKey());
                 x.sub = plural(albumSet.size(), "album") + " · " + plural(x.songs.size(), "song");
             }
-            g.sort((a, b) -> collator.compare(a.name, b.name));
+            Sorts.groups(g, prefs.groupSort("artists"), prefs.groupSortReversed("artists"),
+                    (a, b) -> collator.compare(a.name, b.name));
             artists = g;
         }
         return g;
@@ -373,7 +367,8 @@ public final class Library {
                 sortByAlbum(x.songs);
                 x.sub = plural(x.songs.size(), "song");
             }
-            g.sort((a, b) -> collator.compare(a.name, b.name));
+            Sorts.groups(g, prefs.groupSort("genres"), prefs.groupSortReversed("genres"),
+                    (a, b) -> collator.compare(a.name, b.name));
             genres = g;
         }
         return g;
@@ -387,7 +382,8 @@ public final class Library {
                 x.songs.sort((a, b) -> collator.compare(a.fileName(), b.fileName()));
                 x.sub = x.key;
             }
-            g.sort((a, b) -> collator.compare(a.key, b.key));
+            Sorts.groups(g, prefs.groupSort("folders"), prefs.groupSortReversed("folders"),
+                    (a, b) -> collator.compare(a.key, b.key));
             folders = g;
         }
         return g;
@@ -438,31 +434,13 @@ public final class Library {
 
     // ---------------------------------------------------------------- sorting
 
-    public void sortSongs(List<Song> list, int sort) {
-        Comparator<Song> byTitle = (a, b) -> collator.compare(a.title, b.title);
-        switch (sort) {
-            case SORT_ARTIST:
-                list.sort((a, b) -> {
-                    int c = collator.compare(a.artist, b.artist);
-                    return c != 0 ? c : byTitle.compare(a, b);
-                });
-                break;
-            case SORT_ALBUM:
-                sortByAlbum(list);
-                break;
-            case SORT_ADDED:
-                list.sort((a, b) -> Long.compare(b.dateAdded, a.dateAdded));
-                break;
-            case SORT_YEAR:
-                list.sort((a, b) -> {
-                    int c = Integer.compare(b.year, a.year);
-                    return c != 0 ? c : byTitle.compare(a, b);
-                });
-                break;
-            default:
-                list.sort(byTitle);
-        }
+    /** Sorts songs by one of the Sorts orders; play statistics are only needed for the play-based ones. */
+    void sortSongs(List<Song> list, int sort, boolean reversed, Map<String, Smart.Stat> stats) {
+        Sorts.songs(list, sort, reversed, stats, collator);
     }
+
+    /** Puts albums, artists, genres and folders in their newly chosen order next time they're asked for. */
+    public void resort() { albums = artists = genres = folders = null; }
 
     void sortAlbumTracks(List<Song> list) {
         list.sort((a, b) -> {

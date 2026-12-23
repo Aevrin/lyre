@@ -17,10 +17,15 @@ A small, private, open-source music player for Android, in the spirit of Shuttle
 - **Library from Android's media scanner.** Lyre doesn't scan storage itself: it reads
   MediaStore, so the library is there instantly and updates when Android finds new files.
   Tabs for Songs, Albums, Artists (by album artist), Genres, Folders and Playlists, with
-  search across songs, albums and artists (filter to one type with the chips). Songs and albums
-  sort by several fields in either direction; tracks shorter or longer than a set length can be hidden. Every song in a
+  search across songs, albums and artists (filter to one type with the chips). Tracks shorter or longer than a set length can be hidden. Every song in a
   search, or the whole Songs tab, can be played, queued, added to a playlist, tag-edited or
   blacklisted at once. Tap the **Lyre** title to reload.
+- **Sorting** (the sort button; pick the current sort again to reverse it):
+  - *Songs:* title, artist, album, date added, year, length, play count, last played, date modified.
+  - *Albums:* title, artist, year, date added, total length, number of songs.
+  - *Artists, genres, folders:* name, number of songs, total length, date added (newest song).
+  - *Inside an artist, genre or folder:* its own order (albums or file names) or any song sort,
+    remembered separately for each kind. Playlists keep their own order.
 - **Blacklist you can switch off.** Hide songs, albums, artists, genres or folders (a folder
   includes its subfolders) from their ⋮ menu, or whole search results at once. *Settings →
   Blacklist → Use blacklist* turns it off and on without clearing it. *Manage blacklist* opens it

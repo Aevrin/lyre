@@ -1,2 +1,4 @@
-• Reordering a playlist or the queue no longer makes the list jump afterwards. The queue only scrolls to the playing song when you open it or the track changes.
-• Next on the last song goes back to the first; next and previous resume playback.
+• Sort songs by length, play count, last played or date modified, as well as title, artist, album, date added and year.
+• Sort albums by length, date added or number of songs.
+• Artists, genres and folders can now be sorted too, both the tabs and the songs inside them.
+• Pick the current sort again to reverse it. Songs with no year now stay at the end.

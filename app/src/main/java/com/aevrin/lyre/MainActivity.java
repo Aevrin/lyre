@@ -88,6 +88,8 @@ public class MainActivity extends Activity implements Library.Listener, Actions.
     private int searchFilter;   // 0 all, 1 songs, 2 artists, 3 albums
     private static final String[] FILTERS = {"All", "Songs", "Artists", "Albums"};
     private ImageButton sortButton;
+    private int songOrder = -1;   // Sorts order of the songs on screen, -1 = the page's own
+    private java.util.Map<String, Smart.Stat> orderStats;   // when that order needs them
     private View mini;
     private ImageView miniArt;
     private TextView miniTitle, miniArtist;
@@ -492,11 +494,13 @@ public class MainActivity extends Activity implements Library.Listener, Actions.
             TextView t = (TextView) tabStrip.getChildAt(i);
             t.setTextColor(Ui.color(this, TABS[i] == baseType ? R.color.accent : R.color.text_muted));
         }
-        sortButton.setVisibility(!searching && (p.type == T_SONGS || p.type == T_ALBUMS) ? View.VISIBLE : View.GONE);
+        sortButton.setVisibility(!searching && sortable(p.type) ? View.VISIBLE : View.GONE);
 
         List<RowAdapter.Row> rows = new ArrayList<>();
         pageSongs = new ArrayList<>();
         pageGroup = null;
+        songOrder = -1;
+        orderStats = null;
         String empty = "";
         boolean detail = false;
         adapter.setDragStarter(null);
@@ -504,8 +508,7 @@ public class MainActivity extends Activity implements Library.Listener, Actions.
         switch (p.type) {
             case T_SONGS: {
                 List<Song> s = new ArrayList<>(library.songs());
-                library.sortSongs(s, prefs.songSort());
-                if (prefs.songSortReversed()) java.util.Collections.reverse(s);
+                sortSongs(s, prefs.songSort(), prefs.songSortReversed());
                 pageSongs = s;
                 if (!s.isEmpty()) rows.add(songBar(s));
                 addSongs(rows, s, false, null);
@@ -513,19 +516,20 @@ public class MainActivity extends Activity implements Library.Listener, Actions.
                 break;
             }
             case T_ALBUMS:
-                for (Library.Group g : library.albums()) rows.add(groupRow(Actions.ALBUM, g, g.sub, Library.plural(g.songs.size(), "song")));
+                for (Library.Group g : library.albums()) rows.add(groupRow(Actions.ALBUM, g, g.sub,
+                        prefs.albumSort() == Sorts.AL_LENGTH ? Library.time(g.duration()) : Library.plural(g.songs.size(), "song")));
                 empty = emptyLibraryText();
                 break;
             case T_ARTISTS:
-                for (Library.Group g : library.artists()) rows.add(groupRow(Actions.ARTIST, g, g.sub, ""));
+                for (Library.Group g : library.artists()) rows.add(groupRow(Actions.ARTIST, g, g.sub, groupRight(p.type, g, "")));
                 empty = emptyLibraryText();
                 break;
             case T_GENRES:
-                for (Library.Group g : library.genres()) rows.add(groupRow(Actions.GENRE, g, g.sub, ""));
+                for (Library.Group g : library.genres()) rows.add(groupRow(Actions.GENRE, g, g.sub, groupRight(p.type, g, "")));
                 empty = emptyLibraryText();
                 break;
             case T_FOLDERS:
-                for (Library.Group g : library.folders()) rows.add(groupRow(Actions.FOLDER, g, g.sub, String.valueOf(g.songs.size())));
+                for (Library.Group g : library.folders()) rows.add(groupRow(Actions.FOLDER, g, g.sub, groupRight(p.type, g, String.valueOf(g.songs.size()))));
                 empty = emptyLibraryText();
                 break;
             case T_PLAYLISTS:
@@ -581,6 +585,7 @@ public class MainActivity extends Activity implements Library.Listener, Actions.
                         : p.type == Actions.GENRE ? library.genre(p.key) : library.folder(p.key);
                 detail = true;
                 if (g == null) { empty = "Nothing here any more."; headerTitle.setText(""); headerSub.setText(""); break; }
+                g = sorted(p.type, g);
                 pageGroup = g;
                 pageSongs = g.songs;
                 headerTitle.setText(g.name);
@@ -595,6 +600,7 @@ public class MainActivity extends Activity implements Library.Listener, Actions.
                 Library.Group g = library.artist(p.key);
                 detail = true;
                 if (g == null) { empty = "Nothing here any more."; headerTitle.setText(""); headerSub.setText(""); break; }
+                g = sorted(p.type, g);
                 pageGroup = g;
                 pageSongs = g.songs;
                 headerTitle.setText(g.name);
@@ -716,24 +722,52 @@ public class MainActivity extends Activity implements Library.Listener, Actions.
         updateMini();
     }
 
-    /** Bubble text while dragging the scrollbar: first letter (or year/number) of the row there. */
+    /** Bubble text while dragging the scrollbar: first letter, or the year, length or count being sorted by, of the row there. */
     private String sectionLabel(int pos) {
         List<RowAdapter.Row> rows = adapter.rows();
         for (int i = pos; i < rows.size(); i++) {
             RowAdapter.Row r = rows.get(i);
             if (r.type != RowAdapter.SONG && r.type != RowAdapter.GROUP) continue;
-            if (top().type == T_SONGS && r.song != null) {
-                switch (prefs.songSort()) {
-                    case Library.SORT_ARTIST: return initial(r.song.artist);
-                    case Library.SORT_ALBUM: return initial(r.song.album);
-                    case Library.SORT_YEAR: return r.song.year > 0 ? String.valueOf(r.song.year) : "?";
-                    case Library.SORT_ADDED: return "";
+            if (r.type == RowAdapter.SONG && r.song != null && songOrder >= 0) {
+                switch (songOrder) {
+                    case Sorts.ARTIST: return initial(r.song.artist);
+                    case Sorts.ALBUM: return initial(r.song.album);
+                    case Sorts.YEAR: return r.song.year > 0 ? String.valueOf(r.song.year) : "?";
+                    case Sorts.ADDED: return Sorts.year(r.song.dateAdded * 1000);
+                    case Sorts.MODIFIED: return Sorts.year(r.song.dateModified * 1000);
+                    case Sorts.LAST_PLAYED: return Sorts.year(Sorts.lastPlayed(orderStats, r.song));
+                    case Sorts.LENGTH: return Sorts.minutes(r.song.duration);
+                    case Sorts.PLAYS: return String.valueOf(Sorts.plays(orderStats, r.song));
                     default: return initial(r.song.title);
                 }
             }
+            // stack.size() == 1: a tab, not a page opened from it (or search results).
+            if (r.tag instanceof Library.Group && stack.size() == 1 && searchBar.getVisibility() != View.VISIBLE)
+                return groupLabel(top().type, (Library.Group) r.tag);
             return initial(r.t1);
         }
         return "";
+    }
+
+    private String groupLabel(int type, Library.Group g) {
+        Song f = g.first();
+        if (type == T_ALBUMS) {
+            switch (prefs.albumSort()) {
+                case Sorts.AL_ARTIST: return initial(g.sub);
+                case Sorts.AL_YEAR: return f != null && f.year > 0 ? String.valueOf(f.year) : "?";
+                case Sorts.AL_ADDED: return Sorts.year(Sorts.added(g) * 1000);
+                case Sorts.AL_LENGTH: return Sorts.minutes(g.duration());
+                case Sorts.AL_SONGS: return String.valueOf(g.songs.size());
+                default: return initial(g.name);
+            }
+        }
+        String tab = groupTab(type);
+        switch (tab == null ? Sorts.G_NAME : prefs.groupSort(tab)) {
+            case Sorts.G_SONGS: return String.valueOf(g.songs.size());
+            case Sorts.G_LENGTH: return Sorts.minutes(g.duration());
+            case Sorts.G_ADDED: return Sorts.year(Sorts.added(g) * 1000);
+            default: return initial(g.name);
+        }
     }
 
     private static String initial(String s) {
@@ -772,6 +806,7 @@ public class MainActivity extends Activity implements Library.Listener, Actions.
             }
             if (library.isHidden(s)) r.t2 = "⊘ Blacklisted · " + r.t2;
             r.t3 = Library.time(s.duration);
+            if (songOrder == Sorts.PLAYS) r.t3 = Sorts.plays(orderStats, s) + "× · " + r.t3;
             // Look up the row's position when tapped, so reordering a playlist needs no redraw.
             r.click = v -> playRow(r, queue, idx);
             r.menu = playlistId == null
@@ -781,9 +816,15 @@ public class MainActivity extends Activity implements Library.Listener, Actions.
         }
     }
 
+    /** Right-hand text of an artist, genre or folder row: its total length when sorted by that. */
+    private String groupRight(int tab, Library.Group g, String normal) {
+        return prefs.groupSort(groupTab(tab)) == Sorts.G_LENGTH ? Library.time(g.duration()) : normal;
+    }
+
     private RowAdapter.Row groupRow(int kind, Library.Group g, String sub, String right) {
         RowAdapter.Row r = new RowAdapter.Row();
         r.type = RowAdapter.GROUP;
+        r.tag = g;
         r.t1 = g.name;
         r.t2 = sub;
         r.t3 = right;
@@ -1026,31 +1067,78 @@ public class MainActivity extends Activity implements Library.Listener, Actions.
         m.show();
     }
 
-    // Natural direction label, reversed label.
-    private static final String[][] SONG_SORTS = {{"Title", "A→Z", "Z→A"}, {"Artist", "A→Z", "Z→A"},
-            {"Album", "A→Z", "Z→A"}, {"Date added", "newest first", "oldest first"}, {"Year", "newest first", "oldest first"}};
-    private static final String[][] ALBUM_SORTS = {{"Title", "A→Z", "Z→A"}, {"Artist", "A→Z", "Z→A"},
-            {"Year", "newest first", "oldest first"}};
+    /** Whether the sort button applies to a page. Playlists keep their own order. */
+    private static boolean sortable(int type) {
+        return type == T_SONGS || type == T_ALBUMS || groupTab(type) != null || songPage(type);
+    }
+
+    /** Settings name of a tab of groups, or null. */
+    private static String groupTab(int type) {
+        return type == T_ARTISTS ? "artists" : type == T_GENRES ? "genres" : type == T_FOLDERS ? "folders" : null;
+    }
+
+    /** Pages whose songs can be re-sorted (an album always plays in track order). */
+    private static boolean songPage(int type) {
+        return type == Actions.ARTIST || type == Actions.GENRE || type == Actions.FOLDER;
+    }
+
+    private void sortMenu() {
+        final int type = top().type;
+        if (type == T_SONGS) {
+            chooseSort("Sort songs", Sorts.SONG_NAMES, prefs.songSort(), prefs.songSortReversed(),
+                    (w, r) -> { prefs.songSort(w); prefs.songSortReversed(r); });
+        } else if (type == T_ALBUMS) {
+            chooseSort("Sort albums", Sorts.ALBUM_NAMES, prefs.albumSort(), prefs.albumSortReversed(),
+                    (w, r) -> { prefs.albumSort(w); prefs.albumSortReversed(r); library.resort(); });
+        } else if (groupTab(type) != null) {
+            String tab = groupTab(type);
+            chooseSort("Sort " + tab, Sorts.GROUP_NAMES, prefs.groupSort(tab), prefs.groupSortReversed(tab),
+                    (w, r) -> { prefs.groupSort(tab, w, r); library.resort(); });
+        } else if (songPage(type)) {
+            // The page's own order first, then every song order.
+            String[][] sorts = new String[Sorts.SONG_NAMES.length + 1][];
+            sorts[0] = new String[]{type == Actions.FOLDER ? "File name" : "Album order", "A→Z", "Z→A"};
+            System.arraycopy(Sorts.SONG_NAMES, 0, sorts, 1, Sorts.SONG_NAMES.length);
+            chooseSort("Sort songs", sorts, prefs.pageSort(type) + 1, prefs.pageSortReversed(type),
+                    (w, r) -> prefs.pageSort(type, w - 1, r));
+        }
+    }
+
+    private interface SortPick { void set(int sort, boolean reversed); }
 
     /** Pick a sort; picking the current one again flips its direction. */
-    private void sortMenu() {
-        Page p = top();
-        boolean songs = p.type == T_SONGS;
-        if (!songs && p.type != T_ALBUMS) return;
-        String[][] sorts = songs ? SONG_SORTS : ALBUM_SORTS;
-        int cur = songs ? prefs.songSort() : prefs.albumSort();
-        boolean rev = songs ? prefs.songSortReversed() : prefs.albumSortReversed();
+    private void chooseSort(String title, String[][] sorts, int cur, boolean rev, SortPick pick) {
         String[] items = new String[sorts.length];
         for (int i = 0; i < sorts.length; i++) {
             items[i] = i == cur ? sorts[i][0] + " (" + sorts[i][rev ? 2 : 1] + ")  ⇅ tap again to reverse"
                     : sorts[i][0] + " (" + sorts[i][1] + ")";
         }
-        Ui.choose(this, songs ? "Sort songs" : "Sort albums", items, cur, w -> {
+        Ui.choose(this, title, items, cur, w -> {
             boolean r = w == cur && !rev;
-            if (songs) { prefs.songSort(w); prefs.songSortReversed(r); render(); }
-            else { prefs.albumSort(w); prefs.albumSortReversed(r); library.refilter(); }
+            pick.set(w, r);
+            render();
+            list.scrollToPosition(0);
             Ui.toast(this, sorts[w][0] + ", " + sorts[w][r ? 2 : 1]);
         });
+    }
+
+    /** A group's songs in the order chosen for its kind of page. */
+    private Library.Group sorted(int type, Library.Group g) {
+        if (!songPage(type)) return g;
+        int sort = prefs.pageSort(type);
+        boolean rev = prefs.pageSortReversed(type);
+        if (sort < 0 && !rev) return g;
+        List<Song> s = new ArrayList<>(g.songs);
+        if (sort < 0) java.util.Collections.reverse(s);
+        else sortSongs(s, sort, rev);
+        return g.withSongs(s);
+    }
+
+    /** Sorts songs for the page being drawn, remembering the order for the rows and the scrollbar. */
+    private void sortSongs(List<Song> s, int sort, boolean rev) {
+        songOrder = sort;
+        orderStats = Sorts.needsStats(sort) ? db.stats() : null;
+        library.sortSongs(s, sort, rev, orderStats);
     }
 
     // ---------------------------------------------------------------- playlists

@@ -100,6 +100,20 @@ public final class Prefs {
     public int albumSort() { return sp.getInt("album_sort", 0); }
     public void albumSort(int v) { sp.edit().putInt("album_sort", v).apply(); }
 
+    /** Order of the artists, genres and folders tabs (tab = "artists", ...). */
+    public int groupSort(String tab) { return sp.getInt("sort_" + tab, 0); }
+    public boolean groupSortReversed(String tab) { return sp.getBoolean("sort_" + tab + "_rev", false); }
+    public void groupSort(String tab, int v, boolean reversed) {
+        sp.edit().putInt("sort_" + tab, v).putBoolean("sort_" + tab + "_rev", reversed).apply();
+    }
+
+    /** Song order inside artist, genre and folder pages; -1 = the page's own order (album or file name). */
+    public int pageSort(int kind) { return sp.getInt("sort_page_" + kind, -1); }
+    public boolean pageSortReversed(int kind) { return sp.getBoolean("sort_page_" + kind + "_rev", false); }
+    public void pageSort(int kind, int v, boolean reversed) {
+        sp.edit().putInt("sort_page_" + kind, v).putBoolean("sort_page_" + kind + "_rev", reversed).apply();
+    }
+
     // Saved queue for resuming after the service is killed.
     public String savedQueue() { return sp.getString("q_ids", ""); }
     public int savedIndex() { return sp.getInt("q_index", 0); }
